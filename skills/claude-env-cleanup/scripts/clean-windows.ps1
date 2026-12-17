@@ -87,10 +87,15 @@ function Clear-ReadOnlyFlag([string]$Path) {
   }
 }
 
-function Unlink-ReparsePoint([string]$Path) {
+function Unlink-ReparsePoint {
+  param(
+    [Parameter(Mandatory = $true)][string]$Path,
+    [ref]$Succeeded
+  )
   if (-not $Execute) {
     Write-Output "[DRY-RUN] Would unlink reparse point (preserving target): $Path"
-    return $true
+    if ($PSBoundParameters.ContainsKey('Succeeded')) { $Succeeded.Value = $true }
+    return
   }
   try {
     $attrs = [System.IO.File]::GetAttributes($Path)
@@ -103,30 +108,35 @@ function Unlink-ReparsePoint([string]$Path) {
     if (Test-PathExistsIncludingBrokenLink $Path) {
       $failedItems.Add("Unlink postcondition failed: $Path")
       Write-Warning "FAILED TO UNLINK: $Path"
-      return $false
+      if ($PSBoundParameters.ContainsKey('Succeeded')) { $Succeeded.Value = $false }
+      return
     }
     $unlinkedItems.Add($Path)
     Write-Output "UNLINKED : $Path"
-    return $true
+    if ($PSBoundParameters.ContainsKey('Succeeded')) { $Succeeded.Value = $true }
+    return
   } catch [System.UnauthorizedAccessException] {
     $needsElevation.Add($Path)
     Write-Warning "ACCESS DENIED (requires Admin): $Path"
-    return $false
+    if ($PSBoundParameters.ContainsKey('Succeeded')) { $Succeeded.Value = $false }
+    return
   } catch {
     $failedItems.Add(("{0}: {1}" -f $Path, $_.Exception.Message))
     Write-Warning ("FAILED TO UNLINK {0}: {1}" -f $Path, $_.Exception.Message)
-    return $false
+    if ($PSBoundParameters.ContainsKey('Succeeded')) { $Succeeded.Value = $false }
+    return
   }
 }
 
 function Remove-FileSafely([string]$Path) {
-  if (-not (Test-PathExistsIncludingBrokenLink $Path)) { return $true }
+  if (-not (Test-PathExistsIncludingBrokenLink $Path)) { return }
   if (Test-IsReparsePoint $Path) {
-    return (Unlink-ReparsePoint $Path)
+    Unlink-ReparsePoint $Path
+    return
   }
   if (-not $Execute) {
     Write-Output "[DRY-RUN] Would remove file: $Path"
-    return $true
+    return
   }
   try {
     Clear-ReadOnlyFlag $Path
@@ -134,30 +144,28 @@ function Remove-FileSafely([string]$Path) {
     if (Test-PathExistsIncludingBrokenLink $Path) {
       $failedItems.Add("File still exists: $Path")
       Write-Warning "FAILED TO REMOVE FILE: $Path"
-      return $false
+      return
     }
     $removedItems.Add($Path)
     Write-Output "REMOVED  : $Path"
-    return $true
   } catch [System.UnauthorizedAccessException] {
     $needsElevation.Add($Path)
     Write-Warning "ACCESS DENIED (requires Admin): $Path"
-    return $false
   } catch {
     $failedItems.Add(("{0}: {1}" -f $Path, $_.Exception.Message))
     Write-Warning ("FAILED TO REMOVE {0}: {1}" -f $Path, $_.Exception.Message)
-    return $false
   }
 }
 
 # Strictly non-recursive, level-by-level post-order directory removal.
 # Treats every ReparsePoint as a terminal leaf and NEVER calls Remove-Item -Recurse.
 function Remove-DirSafely([string]$Path) {
-  if (-not (Test-PathExistsIncludingBrokenLink $Path)) { return $true }
+  if (-not (Test-PathExistsIncludingBrokenLink $Path)) { return }
 
   # If the root itself is a reparse point (including broken junctions/symlinks), unlink directly without entering.
   if (Test-IsReparsePoint $Path) {
-    return (Unlink-ReparsePoint $Path)
+    Unlink-ReparsePoint $Path
+    return
   }
 
   $dirsToDelete = New-Object System.Collections.Generic.List[string]
@@ -209,22 +217,24 @@ function Remove-DirSafely([string]$Path) {
     foreach ($lnk in $linksToUnlink) {
       Write-Output ("[DRY-RUN]   Would unlink reparse point (preserving target): {0}" -f $lnk)
     }
-    return (-not $enumFailed)
+    return
   }
 
   if ($enumFailed) {
     Write-Warning "ABORTED parent directory removal due to enumeration failure: $Path"
-    return $false
+    return
   }
 
   # Phase 1: Unlink all reparse points first. Abort parent removal if ANY unlink fails.
   $allOk = $true
   foreach ($lnk in ($linksToUnlink | Sort-Object Length -Descending)) {
-    if (-not (Unlink-ReparsePoint $lnk)) { $allOk = $false }
+    $unlinkOk = $false
+    Unlink-ReparsePoint -Path $lnk -Succeeded ([ref]$unlinkOk)
+    if (-not $unlinkOk) { $allOk = $false }
   }
   if (-not $allOk) {
     Write-Warning "ABORTED parent directory removal because one or more reparse points failed to unlink: $Path"
-    return $false
+    return
   }
 
   # Phase 2: Delete regular files directly.
@@ -244,7 +254,7 @@ function Remove-DirSafely([string]$Path) {
   }
   if (-not $allOk) {
     Write-Warning "PARTIAL REMOVAL: some files could not be deleted under $Path"
-    return $false
+    return
   }
 
   # Phase 3: Delete now-empty directories deepest-first using non-recursive Directory.Delete(dir, $false).
@@ -266,13 +276,11 @@ function Remove-DirSafely([string]$Path) {
   if ($allOk -and (-not (Test-PathExistsIncludingBrokenLink $Path))) {
     $removedItems.Add($Path)
     Write-Output "REMOVED  : $Path"
-    return $true
+    return
   }
   if ($allOk) {
     $failedItems.Add("Directory still exists after deletion: $Path")
-    return $false
   }
-  return $false
 }
 
 function Invoke-NativeCapture {
@@ -396,7 +404,7 @@ if ($UninstallApp) {
     "$env:LOCALAPPDATA\AnthropicClaude-updater",
     "$env:LOCALAPPDATA\Programs\Claude"
   )) {
-    [void](Remove-DirSafely $installDir)
+    Remove-DirSafely $installDir
   }
 }
 
@@ -428,7 +436,7 @@ if ($Desktop) {
     "$env:LOCALAPPDATA\Temp\claude",
     "C:\ProgramData\Claude"
   )
-  foreach ($d in $desktopDataDirs) { [void](Remove-DirSafely $d) }
+  foreach ($d in $desktopDataDirs) { Remove-DirSafely $d }
 
   $regKeys = @(
     'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.anthropic.claude_browser_extension',
@@ -479,11 +487,11 @@ if ($Cli) {
               $preservedItems.Add($child.FullName)
               Write-Output ("PRESERVE : {0}" -f $child.FullName)
             } elseif (($child.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
-              [void](Unlink-ReparsePoint $child.FullName)
+              Unlink-ReparsePoint $child.FullName
             } elseif ($child -is [System.IO.DirectoryInfo]) {
-              [void](Remove-DirSafely $child.FullName)
+              Remove-DirSafely $child.FullName
             } else {
-              [void](Remove-FileSafely $child.FullName)
+              Remove-FileSafely $child.FullName
             }
           }
         } catch {
@@ -492,7 +500,7 @@ if ($Cli) {
         }
       }
     } else {
-      [void](Remove-DirSafely $dotClaude)
+      Remove-DirSafely $dotClaude
     }
   }
 
@@ -503,7 +511,7 @@ if ($Cli) {
   Get-ChildItem -LiteralPath $env:USERPROFILE -Filter '.claude.json.backup*' -Force -ErrorAction SilentlyContinue | ForEach-Object {
     if (-not $cliFiles.Contains($_.FullName)) { $cliFiles.Add($_.FullName) }
   }
-  foreach ($f in $cliFiles) { [void](Remove-FileSafely $f) }
+  foreach ($f in $cliFiles) { Remove-FileSafely $f }
 
   foreach ($d in @(
     "$env:USERPROFILE\.local\share\claude",
@@ -511,13 +519,13 @@ if ($Cli) {
     "$env:USERPROFILE\.config\claude",
     "$env:USERPROFILE\.cache\claude"
   )) {
-    [void](Remove-DirSafely $d)
+    Remove-DirSafely $d
   }
 }
 
 # 5. Optional third-party host caches (explicit opt-in)
 if ($ThirdPartyCaches) {
-  [void](Remove-FileSafely "$env:USERPROFILE\.t3\caches\claudeAgent.json")
+  Remove-FileSafely "$env:USERPROFILE\.t3\caches\claudeAgent.json"
 }
 
 # 6. Clean WSL distros (UTF-16LE distro listing + LF-only stdin)
