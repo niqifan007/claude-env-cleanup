@@ -309,13 +309,14 @@ $thirdPartyPaths = @(
   "$env:USERPROFILE\.t3\caches\claudeAgent.json"
 )
 
-$foundAny = $false
+$script:foundAny = $false
 function Show-PathStatus([string]$Label, [string]$Path) {
-  if (-not (Test-PathExistsIncludingBrokenLink $Path)) { return $false }
+  if (-not (Test-PathExistsIncludingBrokenLink $Path)) { return }
+  $script:foundAny = $true
   if (Test-IsReparsePoint $Path) {
     $brokenTag = if (Test-Path -LiteralPath $Path) { 'REPARSE POINT / LINK' } else { 'BROKEN LINK / REPARSE POINT' }
     Write-Output ("{0,-8}: {1} [{2}]" -f $Label, $Path, $brokenTag)
-    return $true
+    return
   }
   $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
   if ($item -and $item.PSIsContainer) {
@@ -325,19 +326,20 @@ function Show-PathStatus([string]$Label, [string]$Path) {
     Write-Output ("{0,-8}: {1} (files={2}, size={3}MB, links={4}{5})" -f $Label, $Path, $stat.Files, $mb, $stat.ReparsePoints.Count, $errNote)
   } elseif ($item) {
     Write-Output ("{0,-8}: {1} ({2} bytes)" -f $Label, $Path, $item.Length)
+  } else {
+    Write-Output ("{0,-8}: {1} (unable to inspect; possible access error)" -f $Label, $Path)
   }
-  return $true
 }
 
-foreach ($p in $desktopDataPaths)    { if (Show-PathStatus 'DESKTOP' $p) { $foundAny = $true } }
-foreach ($p in $desktopInstallPaths) { if (Show-PathStatus 'INSTALL' $p) { $foundAny = $true } }
-foreach ($p in $cliPaths)            { if (Show-PathStatus 'CLI'     $p) { $foundAny = $true } }
-foreach ($p in $thirdPartyPaths)     { if (Show-PathStatus '3P_CACHE' $p) { $foundAny = $true } }
+foreach ($p in $desktopDataPaths)    { Show-PathStatus 'DESKTOP' $p }
+foreach ($p in $desktopInstallPaths) { Show-PathStatus 'INSTALL' $p }
+foreach ($p in $cliPaths)            { Show-PathStatus 'CLI'     $p }
+foreach ($p in $thirdPartyPaths)     { Show-PathStatus '3P_CACHE' $p }
 
 # Timestamped ~/.claude.json.backup* files
 Get-ChildItem -LiteralPath $env:USERPROFILE -Filter '.claude.json.backup*' -Force -ErrorAction SilentlyContinue | ForEach-Object {
   if ($_.FullName -ne "$env:USERPROFILE\.claude.json.backup") {
-    if (Show-PathStatus 'CLI' $_.FullName) { $foundAny = $true }
+    Show-PathStatus 'CLI' $_.FullName
   }
 }
 
@@ -345,12 +347,12 @@ foreach ($globalDir in @("$env:APPDATA\npm", "$env:LOCALAPPDATA\pnpm", "$env:USE
   if (Test-Path -LiteralPath $globalDir) {
     Get-ChildItem -LiteralPath $globalDir -Force -ErrorAction SilentlyContinue |
       Where-Object { $_.Name -match '^claude(\.cmd|\.ps1|\.exe)?$' } | ForEach-Object {
-        $foundAny = $true
+        $script:foundAny = $true
         Write-Output ("GLOBAL  : {0} (manual uninstall via npm/pnpm/bun)" -f $_.FullName)
       }
   }
 }
-if (-not $foundAny) { Write-Output "FILES   : none found" }
+if (-not $script:foundAny) { Write-Output "FILES   : none found" }
 
 Write-Section "3. REPARSE POINTS / JUNCTIONS INSIDE ~/.claude (LEVEL-BY-LEVEL)"
 $dotClaude = "$env:USERPROFILE\.claude"
