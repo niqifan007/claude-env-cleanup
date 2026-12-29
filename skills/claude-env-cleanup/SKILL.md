@@ -4,7 +4,8 @@ description: >-
   Audit, diagnose, and cleanly reset or uninstall local Claude Desktop and
   Claude Code environments on Windows (including MSIX, CoworkVMService, and
   WSL), macOS, and Linux. Use this skill when the user asks to clean up Claude
-  residues, deeply uninstall or reset Claude Desktop / Claude Code, investigate
+  residues, stop repeated Claude extension prompts in new Chrome profiles on
+  Windows, deeply uninstall or reset Claude Desktop / Claude Code, investigate
   why Claude exposed a local environment or proxy/DNS mismatch, check for
   leftover device IDs, sessions, registry keys, or WSL traces, or generate a
   safe pre-cleanup checklist before removing any files.
@@ -40,8 +41,8 @@ clear, machine-specific cleanup checklist for explicit user approval, execute a
    (`-ThirdPartyCaches`).
 5. **Do not delete unrelated user files or entire browser profiles.** Ignore
    personal documents or unrelated third-party repositories that match
-   `*claude*` or `*anthropic*`. Report browser profiles as heuristic matches
-   only and recommend per-site clearing or a fresh browser profile.
+   `*claude*` or `*anthropic*`. Distinguish site data hints from extension
+   files and external install registrations. Never edit browser preferences.
 6. **No bypass or spoofing.** Keep all actions strictly within legitimate local
    environment diagnostics, clean uninstallation, cache/credential reset, and
    network/proxy hygiene.
@@ -76,6 +77,9 @@ clear, machine-specific cleanup checklist for explicit user approval, execute a
      `Claude`) and `SYSTEM`-owned `C:\ProgramData\Claude`. Stopping the service
      halts it; uninstalling the MSIX package (`-UninstallApp`) removes its
      registration.
+   - **Claude prompts in new Chrome profiles**: Check `CHROME` findings for
+     an external install registration even if Desktop is gone. Removing Claude
+     in one profile can leave the registration in place for new profiles.
    - **WSL dual-environment**: Every Linux WSL distro may have its own
      `~/.claude`, `~/.claude.json*`, `~/.local/{bin,share,state}/claude`,
      `~/.config/claude`, and `~/.cache/claude*`.
@@ -94,6 +98,9 @@ to confirm the exact scope:
   - `-Desktop` / `--desktop`: Stop Desktop/Cowork processes & service, remove
     `Claude-Data`, `Packages\Claude_pzs8sxrjxfjjc`, logs/caches, `Temp\claude`,
     `ProgramData\Claude`, and HKCU NativeMessaging / URI handler registry keys.
+  - `-ChromeExtension` (Windows, separate opt-in) removes the current user's
+    standard Claude external install registration for Chrome. For a prompt-only
+    fix, preview this flag alone and add `-Execute` after approval.
 - **B. Claude Code CLI — Host & WSL (Automated)**:
   - `-Cli` / `--cli`: Remove `~/.claude`, `~/.claude.json*`,
     `~/.local/{bin,share,state}/claude`, `~/.config/claude`, `~/.cache/claude*`.
@@ -104,6 +111,9 @@ to confirm the exact scope:
   - `-ThirdPartyCaches` (Windows, optional): Remove third-party host caches
     such as `~/.t3/caches/claudeAgent.json`.
 - **C. Manual Actions (Not Automated by Cleanup Scripts)**:
+  - Review machine-wide Chrome registrations with the administrator. Check
+    `chrome://extensions` for remaining installed copies in flagged profiles.
+    Leave Chrome's per-profile uninstall records intact.
   - Browser site data: Clear `claude.ai`, `claude.com`, `anthropic.com`, and
     `claudeusercontent.com` in reported profiles, or create a new dedicated
     browser profile.

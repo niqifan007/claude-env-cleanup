@@ -95,7 +95,30 @@ separated by cleanup scope and by **automated vs manual** handling.
   - User & Machine Environment Variables: `ANTHROPIC_*`, `CLAUDE_*`
   - Optional Administrator DNS flush: `ipconfig /flushdns`
 
-## 4. Browser Profiles (Heuristic Read-Only Detection Only)
+### Claude extension prompts in new Chrome profiles
+
+Chrome checks [external extension registrations](https://developer.chrome.com/docs/extensions/how-to/distribute/install-extensions)
+at startup. A registration can survive Desktop removal. The native messaging
+host above handles communication with the app and has a separate registry key.
+
+1. Look for `CHROME` lines in the audit. The [Claude extension](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn)
+   uses ID `fcoeoabgfenejglbffodgkkbkcdhcgfn`. The target is
+   `HKCU:\Software\Google\Chrome\Extensions\<ID>`. The audit also reports
+   `HKLM:\Software\Google\Chrome\Extensions\<ID>` and its `WOW6432Node`
+   counterpart for administrator review only. Use 64-bit PowerShell on
+   64-bit Windows to check both machine locations.
+2. Preview `.\clean-windows.ps1 -ChromeExtension`. After approval, add
+   `-Execute`. The cleaner accepts only a leaf key with a single `REG_SZ`
+   value named `update_url` set to `https://clients2.google.com/service/update2/crx`.
+   Review other layouts manually. Neither `-Desktop` nor `-UninstallApp`
+   selects this scope.
+3. Run `.\audit-windows.ps1 -RunningWslOnly` again. Review any remaining
+   `Extensions\<ID>` directories in `chrome://extensions` in the corresponding
+   profile. Files alone do not establish that the extension is enabled. Use
+   Chrome's Remove action if requested. Leave `Preferences`, `Secure Preferences`
+   and `external_uninstalls` alone. An uninstall record is expected after removal.
+
+## 4. Browser Site Data (Heuristic Read-Only Detection Only)
 
 Scans only regular files directly inside `Local Storage\leveldb` (Chromium) or
 `storage\default` (Firefox) without following symlinks, and reports **possible**
