@@ -16,6 +16,7 @@
 4. **WSL 双环境盲区**：只清了 Windows 宿主，却遗漏了 WSL（如 Ubuntu）中的 `~/.claude`、`~/.claude.json*`、`~/.local/{bin,share,state}/claude`、`~/.config/claude` 与缓存。本脚本以 UTF-16LE 正确解析 WSL 发行版列表并通过纯 LF 字节流传递命令，同时支持 `-RunningWslOnly` 避免拉起已停止的发行版。
 5. **代理客户端误判陷阱**：电脑上装过多个代理软件时，容易误读旧软件遗留的配置文件。本 Skill 的网络排查指南要求**先通过运行中核心进程的 `ParentProcessId` 反查真正活跃的代理客户端**，并核查真实路由日志，避免误诊。
 6. **旧会话记录携带旧账号标识**：提醒切勿将旧 `~/.claude/projects/` 或 `sessions/` 的 `.jsonl` 记录迁移给新账号或执行 `--resume`。
+7. **新建 Chrome 资料时反复提示安装 Claude**。Windows 卸载客户端后可能仍保留扩展安装注册项。审计脚本会检查这些注册项，并列出仍有 Claude 扩展文件的 Chrome 资料。
 
 ---
 
@@ -28,6 +29,7 @@
   - `-UninstallApp` / `--uninstall-app`（macOS 专用）：卸载应用本体与安装目录；
   - `-Cli` / `--cli`：清理 Claude Code（可加 `-KeepCustomConfig` / `--keep-custom` 保留 `skills/`、`plugins/`、`settings.json`、`CLAUDE.md`）；
   - `-Wsl`：清理 WSL 发行版中的 Claude Code 数据；
+  - `-ChromeExtension`（Windows 单独选用）只清理当前用户的 Claude 扩展标准安装注册项。机器级注册项和浏览器资料仅做只读检查。
   - `-ThirdPartyCaches`（Windows 可选）：清理第三方宿主缓存（如 `~/.t3/caches/claudeAgent.json`）。
 - **明确区分自动清理与手动项**：Windows 凭据管理器、macOS Keychain、环境变量、全局 `npm`/`pnpm`/`bun`/`winget`/`brew` 包与浏览器站点数据仅做只读审计提示，不静默篡改；清理完成后需独立重跑审计脚本核验 `remaining / preserved / failed / unknown` 四类状态。
 - **严格脱敏**：不打印 OAuth Token、API Key、代理认证信息、未脱敏的命令行参数或订阅链接；Windows 凭据扫描使用不依赖系统语言的 Win32 `CredEnumerateW` 接口仅读取目标名。
@@ -41,6 +43,7 @@ claude-env-cleanup/
 ├── README.md
 ├── README_ZH.md
 ├── LICENSE
+├── tests/chrome-extension.ps1                 # Windows 注册表隔离测试
 └── skills/
     └── claude-env-cleanup/
         ├── SKILL.md                           # Agent 主指令（4 阶段标准工作流）
@@ -93,6 +96,16 @@ npx skills add niqifan007/claude-env-cleanup
 
 # 4. 独立复检验证
 .\skills\claude-env-cleanup\scripts\audit-windows.ps1
+```
+
+如果只是新建 Chrome 资料时反复弹出 Claude 安装提示，可单独运行下面这组命令。机器级注册项请由管理员核查，已安装的扩展可在对应资料的 `chrome://extensions` 中查看和移除。
+
+```powershell
+.\skills\claude-env-cleanup\scripts\audit-windows.ps1 -RunningWslOnly
+.\skills\claude-env-cleanup\scripts\clean-windows.ps1 -ChromeExtension
+# 检查预览结果并确认删除后再执行
+.\skills\claude-env-cleanup\scripts\clean-windows.ps1 -ChromeExtension -Execute
+.\skills\claude-env-cleanup\scripts\audit-windows.ps1 -RunningWslOnly
 ```
 
 **macOS / Linux：**

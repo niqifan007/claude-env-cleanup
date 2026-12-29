@@ -9,6 +9,9 @@
   Remove-Item -Recurse, preventing Windows PowerShell 5.1 from traversing into
   shared targets (such as ~/.agents/skills). Returns nonzero if any approved
   action fails or requires Administrator elevation.
+.PARAMETER ChromeExtension
+  Remove only the current user's Claude external install registration for
+  Chrome. Browser profiles and machine-wide registrations are left untouched.
 .EXAMPLE
   # Dry-run preview of full Desktop + CLI + WSL cleanup
   .\clean-windows.ps1 -Desktop -Cli -Wsl -UninstallApp
@@ -23,6 +26,7 @@ param(
   [switch]$Wsl,
   [switch]$UninstallApp,
   [switch]$ThirdPartyCaches,
+  [switch]$ChromeExtension,
   [switch]$KeepCustomConfig,
   [switch]$RunningWslOnly,
   [switch]$Execute
@@ -30,8 +34,8 @@ param(
 
 $ErrorActionPreference = 'Continue'
 
-if (-not ($Desktop -or $Cli -or $Wsl -or $UninstallApp -or $ThirdPartyCaches)) {
-  Write-Output "No cleanup scope specified. Pass one or more of: -Desktop, -Cli, -Wsl, -UninstallApp, -ThirdPartyCaches"
+if (-not ($Desktop -or $Cli -or $Wsl -or $UninstallApp -or $ThirdPartyCaches -or $ChromeExtension)) {
+  Write-Output "No cleanup scope specified. Pass one or more of: -Desktop, -Cli, -Wsl, -UninstallApp, -ThirdPartyCaches, -ChromeExtension"
   Write-Output "Add -Execute to apply changes (default is dry-run preview)."
   exit 1
 }
@@ -463,6 +467,34 @@ if ($Desktop) {
         }
       }
     }
+  }
+}
+
+# Chrome can keep offering Claude to new profiles after Desktop is gone.
+if ($ChromeExtension) {
+  $rk = 'HKCU:\Software\Google\Chrome\Extensions\fcoeoabgfenejglbffodgkkbkcdhcgfn'
+  try {
+    if (Test-Path -LiteralPath $rk -ErrorAction Stop) {
+      $key = Get-Item -LiteralPath $rk -ErrorAction Stop
+      if ($key.SubKeyCount -ne 0 -or $key.ValueCount -ne 1 -or
+          $key.GetValueNames() -notcontains 'update_url' -or
+          $key.GetValueKind('update_url') -ne [Microsoft.Win32.RegistryValueKind]::String -or
+          $key.GetValue('update_url') -cne 'https://clients2.google.com/service/update2/crx') {
+        throw 'Unexpected Claude extension registration. Review manually.'
+      }
+      if (-not $Execute) {
+        Write-Output "[DRY-RUN] Would remove Chrome external install: $rk"
+      } else {
+        Remove-Item -LiteralPath $rk -ErrorAction Stop
+        if (Test-Path -LiteralPath $rk -ErrorAction Stop) {
+          throw 'Registry key still exists after removal.'
+        }
+        $removedItems.Add($rk)
+        Write-Output "REG_DEL  : $rk"
+      }
+    }
+  } catch {
+    $failedItems.Add(("Registry {0}: {1}" -f $rk, $_.Exception.Message))
   }
 }
 

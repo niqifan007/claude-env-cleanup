@@ -393,6 +393,22 @@ $regTargets = @(
   'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\Claude.exe'
 )
 $regFound = $false
+# Chrome reads external installs separately from NativeMessagingHosts.
+$chromeId = 'fcoeoabgfenejglbffodgkkbkcdhcgfn'
+foreach ($root in 'HKCU:\Software', 'HKLM:\Software', 'HKLM:\Software\WOW6432Node') {
+  $rk = "$root\Google\Chrome\Extensions\$chromeId"
+  try {
+    $null = Get-Item -LiteralPath $rk -ErrorAction Stop
+    $scope = if ($root -like 'HKCU:*') { '-ChromeExtension' } else { 'machine-wide, manual review' }
+    Write-Output "CHROME  : Claude external install ($scope) | $rk"
+    $regFound = $true
+  } catch [System.Management.Automation.ItemNotFoundException] {
+    continue
+  } catch {
+    Write-Output "CHROME  : UNKNOWN (cannot inspect registry key) | $rk"
+    $regFound = $true
+  }
+}
 foreach ($rk in $regTargets) {
   if (Test-Path -LiteralPath $rk) {
     $regFound = $true
@@ -445,9 +461,19 @@ $chromiumRoots = @(
 )
 $browserHit = $false
 foreach ($b in $chromiumRoots) {
-  if (-not (Test-Path -LiteralPath $b.Path)) { continue }
+  if (-not (Test-Path -LiteralPath $b.Path) -or (Test-IsReparsePoint $b.Path)) { continue }
   Get-ChildItem -LiteralPath $b.Path -Directory -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -eq 'Default' -or $_.Name -like 'Profile *' } | ForEach-Object {
+    Where-Object { ($_.Name -eq 'Default' -or $_.Name -like 'Profile *') -and
+      -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | ForEach-Object {
+      if ($b.Name -eq 'Chrome') {
+        $extensions = Join-Path $_.FullName 'Extensions'
+        $extension = Join-Path $extensions $chromeId
+        if (-not (Test-IsReparsePoint $extensions) -and
+            (Test-Path -LiteralPath $extension -PathType Container) -and
+            -not (Test-IsReparsePoint $extension)) {
+          Write-Output "CHROME  : Claude extension files | $extension (review in chrome://extensions)"
+        }
+      }
       $ls = Join-Path $_.FullName 'Local Storage\leveldb'
       if ((Test-Path -LiteralPath $ls) -and (-not (Test-IsReparsePoint $ls))) {
         $regFiles = Get-ChildItem -LiteralPath $ls -File -Force -ErrorAction SilentlyContinue |

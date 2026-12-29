@@ -42,6 +42,9 @@ traps:
 6. **Stale session transcripts**: Warns never to carry old `~/.claude/projects/`
    or `sessions/` `.jsonl` transcripts into a fresh account or run `--resume`,
    as they embed prior account and organization UUIDs.
+7. **Claude prompts in new Chrome profiles on Windows** can persist after
+   uninstalling Desktop. The audit checks the external install registry keys
+   and reports Claude extension files in individual Chrome profiles.
 
 ---
 
@@ -61,6 +64,9 @@ traps:
     `--keep-custom` preserves `skills/`, `plugins/`, `settings.json`,
     `CLAUDE.md`);
   - `-Wsl`: Claude Code paths inside WSL distros;
+  - `-ChromeExtension` (Windows opt-in) removes only the current user's
+    standard Chrome registration for Claude. Machine-wide keys and browser
+    profiles stay read-only.
   - `-ThirdPartyCaches` (Windows opt-in): third-party host caches such as
     `~/.t3/caches/claudeAgent.json`.
 - **Automated vs manual boundary**: Credential Manager / Keychain entries,
@@ -81,6 +87,7 @@ claude-env-cleanup/
 ├── README.md
 ├── README_ZH.md
 ├── LICENSE
+├── tests/chrome-extension.ps1                 # Isolated Windows registry tests
 └── skills/
     └── claude-env-cleanup/
         ├── SKILL.md                           # Main agent workflow (4-phase audit -> confirm -> clean -> verify)
@@ -133,6 +140,18 @@ Then ask your agent:
 
 # 4. Independent post-cleanup audit
 .\skills\claude-env-cleanup\scripts\audit-windows.ps1
+```
+
+For repeated Claude prompts in new Chrome profiles, use this narrower Windows
+workflow on its own. Review any machine-wide findings with your administrator
+and any existing profile installs in `chrome://extensions`.
+
+```powershell
+.\skills\claude-env-cleanup\scripts\audit-windows.ps1 -RunningWslOnly
+.\skills\claude-env-cleanup\scripts\clean-windows.ps1 -ChromeExtension
+# After reviewing the preview and approving removal
+.\skills\claude-env-cleanup\scripts\clean-windows.ps1 -ChromeExtension -Execute
+.\skills\claude-env-cleanup\scripts\audit-windows.ps1 -RunningWslOnly
 ```
 
 **macOS / Linux:**
